@@ -1,3 +1,4 @@
+/* global window, document */
 if (window.location.hostname === 'photo-thematic-map.structure-and-representation.com') {
   window.dataLayer = window.dataLayer || [];
   window.dataLayer.push({ 'gtm.start': Date.now(), event: 'gtm.js' });
