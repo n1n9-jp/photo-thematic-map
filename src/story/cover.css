@@ -1,0 +1,310 @@
+/*
+ * 表紙（ページの最初の1画面）。index.html の <head> で読み、JavaScript を待たずに最初の描画で出す。
+ * 背景には固定された 3D の街（場面1の秋葉原）が見え、表紙はその上を普通にスクロールして上へ抜けていく。
+ * 表紙の高さぶんだけ下に本文（#story）が続き、場面1の進捗は #story の上端が画面の上端に来たときに 0 になる
+ * （storyScroll.ts）。表紙が画面にある間、場面1のカードは表紙の下端より下にある。
+ *
+ * 見た目は本文カード（story.css）と同じ規則で、値はすべて src/styles/tokens.css の --ptm-* を参照する
+ * （面・輪郭線と影・角丸・書体・文字サイズの段階・余白・フォーカスの輪・リンク）。
+ * 表紙は作品の顔なので、題名を段階のいちばん大きなサイズにし、副題・リード文・出典の順に、大きさ・太さ・色で階層を下げる。
+ * 画面の大きさで変わる値は、先頭の --cover-* にまとめ、メディアクエリで段階を差し替える。
+ */
+@import '../styles/tokens.css';
+
+.ptm-cover {
+  /* 文字の階層（tokens.css の段階から選ぶ）。 */
+  --cover-title-size: var(--ptm-text-4xl);
+  --cover-subtitle-size: var(--ptm-text-md);
+  --cover-lead-size: var(--ptm-text-base);
+  --cover-lead-leading: var(--ptm-leading-body);
+  --cover-meta-size: var(--ptm-text-xs);
+  /* 余白。 */
+  --cover-gutter: var(--ptm-space-4);
+  --cover-pad: var(--ptm-space-6);
+  --cover-gap-title: var(--ptm-space-3); /* 題名と副題 */
+  --cover-gap-section: var(--ptm-space-5); /* 副題・リード文・出典のまとまりの間 */
+  /* 画面の上端に空ける範囲（読み込みの表示が右上に出る）。 */
+  --cover-top-reserve: var(--ptm-space-12);
+  /* 画面の下端に空ける範囲（出典表示）。出典表示の高さは JS が --ptm-attribution-height に書く。読み込み前の既定は2行ぶん。 */
+  --cover-bottom-reserve: calc(var(--ptm-attribution-height, 44px) + max(6px, env(safe-area-inset-bottom, 0px)) + var(--ptm-space-4));
+
+  position: relative;
+  z-index: 1;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  /* アドレスバーの出入りで高さが変わらないよう、小さい方のビューポートの高さ（バーが出ている間も全体が見える）。 */
+  min-height: 100vh;
+  min-height: 100svh;
+  padding: var(--cover-top-reserve) max(var(--cover-gutter), env(safe-area-inset-right, 0px)) var(--cover-bottom-reserve)
+    max(var(--cover-gutter), env(safe-area-inset-left, 0px));
+  /* 3D の操作（canvas）は表紙の空いたところでも邪魔しない。 */
+  pointer-events: none;
+  font-family: var(--ptm-font-sans);
+  color: var(--ptm-ink-1);
+}
+
+/* 面: 本文カードと同じ（半透明の紙・ぼかし・輪郭の細い線と影・角丸）。 */
+.ptm-cover__panel {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 36rem;
+  padding: var(--cover-pad);
+  opacity: var(--cover-alpha, 1);
+  pointer-events: auto;
+  background: var(--ptm-surface);
+  -webkit-backdrop-filter: blur(12px) saturate(1.2);
+  backdrop-filter: blur(12px) saturate(1.2);
+  border-radius: var(--ptm-radius-md);
+  box-shadow: var(--ptm-shadow-2);
+  /* 日本語の折り返しを自然にし、行末に1〜2字だけ残る行を避ける（対応ブラウザのみ）。 */
+  word-break: auto-phrase;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+/* 上へ抜けて見えなくなった表紙は、ポインタも受けない。 */
+.ptm-cover--gone .ptm-cover__panel {
+  pointer-events: none;
+}
+
+/* パネルの中にフォーカスがある間は（キーボードで戻ったときなど）、薄くしたパネルも不透明で出す。 */
+.ptm-cover__panel:focus-within {
+  opacity: 1;
+}
+
+.ptm-cover--gone .ptm-cover__panel:focus-within {
+  pointer-events: auto;
+}
+
+/* 題名: 表紙の主役。段階のいちばん大きな見出しのサイズで、行を詰め、字間を少し開けて和文の大きな文字を締める。 */
+.ptm-cover__title {
+  margin: 0;
+  font-size: var(--cover-title-size);
+  font-weight: var(--ptm-weight-bold);
+  line-height: var(--ptm-leading-tight);
+  letter-spacing: 0.04em;
+  color: var(--ptm-ink-1);
+}
+
+/* 副題: 題名を受ける一文。本文より一段大きく、太さは中、色は一段淡く。 */
+.ptm-cover__subtitle {
+  margin: var(--cover-gap-title) 0 0;
+  font-size: var(--cover-subtitle-size);
+  font-weight: var(--ptm-weight-medium);
+  line-height: var(--ptm-leading-snug);
+  letter-spacing: var(--ptm-tracking-body);
+  color: var(--ptm-ink-2);
+}
+
+/* リード文: 本文カードの本文と同じ組み方。細い罫線で題名のまとまりと分ける。 */
+.ptm-cover__lead {
+  margin: var(--cover-gap-section) 0 0;
+  padding-top: var(--cover-gap-section);
+  border-top: var(--ptm-hairline) solid var(--ptm-rule);
+  font-size: var(--cover-lead-size);
+  line-height: var(--cover-lead-leading);
+  letter-spacing: var(--ptm-tracking-body);
+  color: var(--ptm-ink-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.ptm-cover__num {
+  font-weight: var(--ptm-weight-bold);
+  font-feature-settings: 'tnum' 1;
+  white-space: nowrap;
+}
+
+/* 出典と注記: 本文カードの数値の説明と同じ、小さく淡い注記。 */
+.ptm-cover__meta {
+  display: grid;
+  gap: var(--ptm-space-1);
+  margin: var(--ptm-space-4) 0 0;
+  font-size: var(--cover-meta-size);
+  line-height: var(--ptm-leading-snug);
+  letter-spacing: var(--ptm-tracking-body);
+  color: var(--ptm-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.ptm-cover__meta-row {
+  display: grid;
+  grid-template-columns: 3.5em 1fr;
+  column-gap: var(--ptm-space-2);
+}
+
+.ptm-cover__meta dt {
+  font-weight: var(--ptm-weight-medium);
+  color: var(--ptm-ink-2);
+}
+
+.ptm-cover__meta dd {
+  margin: 0;
+}
+
+/*
+ * スクロールを促す合図。押すと場面1の始まり（#story の上端）へ移る。
+ * 控えめな文字のリンク（出典表示・「データと方法」のリンクと同じ下線・押したときの色・フォーカスの輪）。
+ */
+.ptm-cover__cue {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ptm-space-2);
+  box-sizing: border-box;
+  min-height: var(--ptm-target);
+  margin: var(--ptm-space-2) 0 calc(var(--ptm-space-2) * -1) calc(var(--ptm-space-1) * -1);
+  padding: 0 var(--ptm-space-1);
+  font-size: var(--ptm-text-sm);
+  font-weight: var(--ptm-weight-bold);
+  line-height: 1;
+  letter-spacing: var(--ptm-tracking-body);
+  color: var(--ptm-ink-1);
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  border-radius: var(--ptm-radius-sm);
+  -webkit-tap-highlight-color: var(--ptm-accent-soft);
+  transition: text-decoration-color var(--ptm-duration) var(--ptm-ease);
+}
+
+.ptm-cover__cue:hover {
+  text-decoration-color: currentColor;
+}
+
+.ptm-cover__cue:active {
+  color: var(--ptm-accent-strong);
+}
+
+.ptm-cover__cue:focus-visible {
+  outline: none;
+  box-shadow: var(--ptm-focus-ring);
+}
+
+/* 下向きの矢印。 */
+.ptm-cover__cue-mark {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ptm-cover__nowrap {
+  white-space: nowrap;
+}
+
+/* 縦向きで高さの低い画面（幅 320〜375px のスマートフォンなど）: 文字と余白を詰め、表紙が1画面に収まるようにする。 */
+@media (max-width: 767px) and (max-height: 700px) {
+  .ptm-cover {
+    --cover-title-size: var(--ptm-text-3xl);
+    --cover-subtitle-size: var(--ptm-text-base);
+    --cover-lead-size: var(--ptm-text-sm);
+    --cover-lead-leading: 1.7;
+    --cover-meta-size: var(--ptm-text-3xs);
+    --cover-pad: var(--ptm-space-4);
+    --cover-gap-title: var(--ptm-space-2);
+    --cover-gap-section: var(--ptm-space-3);
+    --cover-top-reserve: var(--ptm-space-12);
+  }
+
+  .ptm-cover__meta {
+    margin-top: var(--ptm-space-3);
+    gap: 0;
+  }
+
+  .ptm-cover__cue {
+    margin-top: var(--ptm-space-1);
+  }
+}
+
+/* 狭い画面（幅 360px 未満）。 */
+@media (max-width: 359px) {
+  .ptm-cover {
+    --cover-gutter: var(--ptm-space-2);
+    --cover-subtitle-size: var(--ptm-text-sm);
+  }
+}
+
+/* 幅が広い画面（本文カードは左の列）。表紙も左の列の位置に置き、右側は 3D の街に空ける。 */
+@media (min-width: 768px) {
+  .ptm-cover {
+    --cover-title-size: var(--ptm-text-5xl);
+    --cover-subtitle-size: var(--ptm-text-lg);
+    --cover-lead-size: var(--ptm-text-md);
+    --cover-lead-leading: 1.85;
+    --cover-gutter: clamp(16px, 3vw, 40px);
+    --cover-pad: var(--ptm-space-8);
+    --cover-gap-title: var(--ptm-space-4);
+    --cover-gap-section: var(--ptm-space-6);
+    --cover-bottom-reserve: calc(var(--ptm-attribution-height, 44px) + max(6px, env(safe-area-inset-bottom, 0px)) + var(--ptm-space-10));
+  }
+
+  .ptm-cover__panel {
+    width: clamp(420px, 42vw, 36rem);
+  }
+
+  .ptm-cover__meta {
+    margin-top: var(--ptm-space-5);
+  }
+
+  .ptm-cover__cue {
+    margin-top: var(--ptm-space-3);
+  }
+}
+
+/* 高さが低い横向きの画面（スマートフォンの横向き）: 左に寄せた細めのパネルにし、文字と余白を詰めて1画面に収める。 */
+@media (orientation: landscape) and (max-height: 560px) {
+  .ptm-cover {
+    --cover-title-size: var(--ptm-text-3xl);
+    --cover-subtitle-size: var(--ptm-text-sm);
+    --cover-lead-size: var(--ptm-text-sm);
+    --cover-lead-leading: 1.6;
+    --cover-meta-size: var(--ptm-text-3xs);
+    --cover-pad: var(--ptm-space-4);
+    --cover-gap-title: var(--ptm-space-1);
+    --cover-gap-section: var(--ptm-space-2);
+    --cover-top-reserve: var(--ptm-space-3);
+    --cover-bottom-reserve: calc(var(--ptm-attribution-height, 44px) + max(6px, env(safe-area-inset-bottom, 0px)) + var(--ptm-space-2));
+  }
+
+  .ptm-cover__panel {
+    width: min(30rem, 60vw);
+    padding-bottom: var(--ptm-space-2);
+  }
+
+  .ptm-cover__meta {
+    margin-top: var(--ptm-space-2);
+    gap: 0;
+  }
+
+  .ptm-cover__cue {
+    min-height: 32px;
+    margin-top: 0;
+    margin-bottom: 0;
+  }
+}
+
+/* 動きを減らす設定・ぼかしを使えない環境では、背景の透け方を減らして文字を読みやすくする（本文カードと同じ値）。 */
+@media (prefers-reduced-motion: reduce) {
+  .ptm-cover {
+    --ptm-surface: rgba(251, 250, 248, 0.97);
+  }
+
+  .ptm-cover__cue {
+    transition: none;
+  }
+
+  .ptm-cover__panel {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .ptm-cover {
+    --ptm-surface: rgba(251, 250, 248, 0.97);
+  }
+}
